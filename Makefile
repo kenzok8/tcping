@@ -1,7 +1,7 @@
 LDFLAGS+=
 CFLAGS+=-O3 -Wall
 
-VERSION=0.6
+VERSION=0.7
 
 OBJS=main.o tcp.o
 

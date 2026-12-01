@@ -107,8 +107,12 @@ int main(int argc, char *argv[])
 		case 't':
 			{
 				long v;
-				if (!parse_num(optarg, 1, INT_MAX, &v)) {
-					fprintf(stderr, "tcping: invalid timeout '%s' (>= 1)\n", optarg);
+				/* Upper bound 86400 (24h): timeout*1000 below must
+				 * stay inside int range (INT_MAX/1000 is 2147483,
+				 * so any larger value would overflow into a
+				 * negative poll() timeout = wait forever). */
+				if (!parse_num(optarg, 1, 86400, &v)) {
+					fprintf(stderr, "tcping: invalid timeout '%s' (1-86400)\n", optarg);
 					return 2;
 				}
 				timeout = (int)v;
@@ -145,6 +149,11 @@ int main(int argc, char *argv[])
 	if (optind >= argc) {
 		usage();
 		return 3;
+	}
+	if (optind + 1 < argc) {
+		fprintf(stderr, "tcping: unexpected extra argument '%s'\n", argv[optind + 1]);
+		usage();
+		return 2;
 	}
 	hostname = argv[optind];
 
