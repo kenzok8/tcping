@@ -1,13 +1,15 @@
 LDFLAGS+=
-CFLAGS+=-O3 -Wall
+CFLAGS+=-O3 -Wall -Wextra
 
-VERSION=0.7
+VERSION=0.8
 
 OBJS=main.o tcp.o
 
 .PHONY: all install clean package
 
 all: tcping
+
+main.o tcp.o: tcp.h
 
 tcping: $(OBJS)
 	$(CC) $(OBJS) $(LDFLAGS) -o tcping

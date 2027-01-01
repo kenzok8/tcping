@@ -5,9 +5,12 @@ on:
   schedule:
     - cron: '55 3 1 * *'
 
+permissions:
+  contents: read
+
 jobs:
   build-and-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -20,7 +23,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.compiler }}
 
       - name: Build
-        run: make clean && make CC=${{ matrix.compiler }}
+        run: make clean && make CC=${{ matrix.compiler }} CFLAGS="-O2 -Wall -Wextra -Werror"
 
       - name: Clean build outputs
         run: make clean

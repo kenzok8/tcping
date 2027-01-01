@@ -13,24 +13,24 @@
 
 static volatile sig_atomic_t stop = 0;
 
-void usage(void)
+static void usage(FILE *out)
 {
-	fprintf(stderr, "Usage\n");
-	fprintf(stderr, "tcping [options] <destination>\n\n");
-	fprintf(stderr, "Options:\n");
-	fprintf(stderr, "  <destination>      dns name or ip address (IPv4/IPv6)\n");
-	fprintf(stderr, "  -4                 force IPv4\n");
-	fprintf(stderr, "  -6                 force IPv6\n");
-	fprintf(stderr, "  -c <count>         count how many times to connect\n");
-	fprintf(stderr, "  -f                 flood connect (no delays)\n");
-	fprintf(stderr, "  -h                 print help and exit\n");
-	fprintf(stderr, "  -i <interval>      interval delay between each connect (e.g. 1)\n");
-	fprintf(stderr, "  -p <port>          portnr portnumber (e.g. 80)\n");
-	fprintf(stderr, "  -q                 quiet, only returncode\n");
-	fprintf(stderr, "  -t <timeout>       time to wait for response (e.g. 3)\n\n");
+	fprintf(out, "Usage\n");
+	fprintf(out, "tcping [options] <destination>\n\n");
+	fprintf(out, "Options:\n");
+	fprintf(out, "  <destination>      dns name or ip address (IPv4/IPv6)\n");
+	fprintf(out, "  -4                 force IPv4\n");
+	fprintf(out, "  -6                 force IPv6\n");
+	fprintf(out, "  -c <count>         count how many times to connect (-1 = infinite)\n");
+	fprintf(out, "  -f                 flood connect (no delays)\n");
+	fprintf(out, "  -h                 print help and exit\n");
+	fprintf(out, "  -i <interval>      interval delay between each connect (e.g. 1)\n");
+	fprintf(out, "  -p <port>          portnr portnumber (e.g. 80)\n");
+	fprintf(out, "  -q                 quiet, only returncode\n");
+	fprintf(out, "  -t <timeout>       time to wait for response, 1-86400 (e.g. 3)\n\n");
 }
 
-void handler(int sig)
+static void handler(int sig)
 {
 	(void)sig;
 	stop = 1;
@@ -58,14 +58,20 @@ int main(int argc, char *argv[])
 	int portnr = 80;
 	int c;
 	int timeout = 3;
-	int count = -1, curncount = 0;
+	int count = -1;
+	long curncount = 0;
 	int wait = 1, quiet = 0;
-	int ok = 0, err = 0;
+	long ok = 0, err = 0;
 	int family = AF_UNSPEC;
 	double min = 0.0, avg = 0.0, max = 0.0;
 	char portstr[16];
 	struct addrinfo hints, *res = NULL;
 	int gai;
+
+	/* Line-buffer stdout even when piped, so each probe result shows
+	 * up immediately in logs/monitors instead of waiting for a full
+	 * 4K/8K stdio buffer (or process exit). */
+	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	while((c = getopt(argc, argv, "p:c:i:t:46fqh?")) != -1)
 	{
@@ -136,23 +142,23 @@ int main(int argc, char *argv[])
 			break;
 
 		case 'h':
-			usage();
+			usage(stdout);
 			return 0;
 
 		case '?':
 		default:
-			usage();
+			usage(stderr);
 			return 2;
 		}
 	}
 
 	if (optind >= argc) {
-		usage();
+		usage(stderr);
 		return 3;
 	}
 	if (optind + 1 < argc) {
 		fprintf(stderr, "tcping: unexpected extra argument '%s'\n", argv[optind + 1]);
-		usage();
+		usage(stderr);
 		return 2;
 	}
 	hostname = argv[optind];
@@ -191,11 +197,16 @@ int main(int argc, char *argv[])
 			if (connect_to(ai, timeout * 1000, &rtt) == 0)
 			{
 				connected = 1;
-				getnameinfo(ai->ai_addr, ai->ai_addrlen, ipstr,
-					    sizeof(ipstr), NULL, 0, NI_NUMERICHOST);
+				if (getnameinfo(ai->ai_addr, ai->ai_addrlen, ipstr,
+						sizeof(ipstr), NULL, 0, NI_NUMERICHOST) != 0)
+					snprintf(ipstr, sizeof(ipstr), "?");
 				break;
 			}
 		}
+
+		if (!connected && stop)
+			break;  /* interrupted by SIGINT/SIGTERM mid-connect:
+				 * not a failed attempt, keep it out of the stats */
 
 		if (connected)
 		{
@@ -206,7 +217,7 @@ int main(int argc, char *argv[])
 			avg += rtt;
 			ok++;
 			if (!quiet)
-				printf("connected to %s:%d (%s), seq=%d time=%.2f ms\n",
+				printf("connected to %s:%d (%s), seq=%ld time=%.2f ms\n",
 				       hostname, portnr, ipstr, curncount, rtt);
 		}
 		else
@@ -233,7 +244,7 @@ int main(int argc, char *argv[])
 		if (ok > 0)
 			avg_ms = avg / (double)ok;
 		printf("--- %s:%d ping statistics ---\n", hostname, portnr);
-		printf("%d connects, %d ok, %3.2f%% failed\n", curncount, ok, failed);
+		printf("%ld connects, %ld ok, %3.2f%% failed\n", curncount, ok, failed);
 		printf("round-trip min/avg/max = %.1f/%.1f/%.1f ms\n", min, avg_ms, max);
 	}
 

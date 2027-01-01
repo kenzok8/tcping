@@ -6,28 +6,46 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Linux (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         compiler: [gcc, clang]
     steps:
       - uses: actions/checkout@v7
       - name: build
-        run: make CC=${{ matrix.compiler }}
+        run: make CC=${{ matrix.compiler }} CFLAGS="-O2 -Wall -Wextra -Werror"
+      - name: smoke test
+        run: |
+          ./tcping -h >/dev/null
+          if ./tcping -Z 127.0.0.1 2>/dev/null; then
+            echo "unknown option not rejected" >&2; exit 1
+          fi
+          python3 -c 'import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",18080)); s.listen(5); time.sleep(15)' &
+          server=$!
+          trap 'kill $server' EXIT
+          for i in 1 2 3 4 5; do
+            ./tcping -q -c 1 -p 18080 127.0.0.1 && break || sleep 1
+          done
+          ./tcping -c 2 -i 0 -p 18080 127.0.0.1
 
   build-cross-arm:
     name: Cross-compile (arm-linux-gnueabihf)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Install cross toolchain
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf
       - name: build
-        run: make CC=arm-linux-gnueabihf-gcc STRIP=arm-linux-gnueabihf-strip
+        run: make CC=arm-linux-gnueabihf-gcc STRIP=arm-linux-gnueabihf-strip CFLAGS="-O2 -Wall -Wextra -Werror"
 
   # NOTE: mipsel cross-compile job removed 2026-11-21: Ubuntu 26.04
-  # (ubuntu-latest) dropped gcc-mipsel-linux-gnu (Debian 13 dropped the
-  # mipsel port). mipsel coverage continues via the OpenWrt SDK builds.
+  # dropped gcc-mipsel-linux-gnu (Debian 13 dropped the mipsel port).
+  # mipsel coverage continues via the OpenWrt SDK builds. Runner is
+  # pinned to ubuntu-26.04 so a future ubuntu-latest drift cannot
+  # silently break the apt packages below again.
